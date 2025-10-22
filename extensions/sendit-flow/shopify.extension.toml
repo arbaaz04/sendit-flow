@@ -1,0 +1,39 @@
+[[extensions]]
+name = "Sendit Flow"
+handle = "sendit-flow"
+type = "flow_trigger"
+uid = "ff580309-bc38-594a-df4d-d44497361e882dd5566a"
+description = "Trigger workflows upon order status updates"
+
+[settings]
+
+  [[settings.fields]]
+  type = "single_line_text_field"
+  key = "Customer Name"
+  description = "The Name of Customer Who Placed The Order"
+
+  [[settings.fields]]
+  type = "single_line_text_field"
+  key = "Customer Phone"
+  description = "The Phone Number of Customer Who Placed The Order"
+
+  [[settings.fields]]
+  type = "single_line_text_field"
+  key = "Tracking ID"
+  description = "The Order Tracking Code"
+
+  [[settings.fields]]
+  type = "single_line_text_field"
+  key = "Custom Message"
+  description = "The Custom Message Based on Order Status To Send via WhatsApp (configured in app)"
+
+  [[settings.fields]]
+  type = "single_line_text_field"
+  key = "Order Name"
+  description = "The Order Name (eg. #1234)"
+
+  [[settings.fields]]
+  type = "single_line_text_field"
+  key = "Order GID"
+  name = "Tracking ID"
+  description = "The Order ID in Shopify's Database"
