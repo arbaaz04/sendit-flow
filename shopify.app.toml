@@ -1,6 +1,6 @@
 # Learn more about working with Shopify TOML files with Gadget at https://docs.gadget.dev/guides/plugins/shopify/advanced-topics/shopify-app-toml
 
-client_id = "b1a1931a4db8833f77a747cb6b528c98"
+client_id = "e5e0bc8ea62ef71c0d2fd20e21e54490"
 name = "SenditFlow"
 application_url = "https://sendit-flow.gadget.app/api/shopify/install-or-render"
 embedded = true

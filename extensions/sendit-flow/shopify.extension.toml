@@ -37,3 +37,4 @@ description = "Trigger workflows upon order status updates"
   key = "Order GID"
   name = "Tracking ID"
   description = "The Order ID in Shopify's Database"
+
