@@ -1,5 +1,6 @@
 import { ActionOptions } from "gadget-server";
 import { substituteMessageVariables, type OrderData } from "../utils/messageVariables";
+import { handleWhatsAppMessageMetaobject } from "../utils/whatsappMetaobject";
 
 /**
  * Flow trigger action for scheduled retries - works without current shop session
@@ -120,6 +121,40 @@ export const run = async ({ params, logger, api, connections }: any) => {
       }
     }
 
+    // Step 3.5: Create WhatsApp message metaobject entry before triggering flow
+    let metaobjectResult = null;
+    if (customMessage && orderName && customerPhone) {
+      try {
+        logger.info("Creating WhatsApp message metaobject entry");
+        
+        metaobjectResult = await handleWhatsAppMessageMetaobject(
+          shopifyClient,
+          orderName,
+          customerPhone,
+          customMessage,
+          logger
+        );
+        
+        logger.info({ 
+          metaobjectId: metaobjectResult.metaobjectId,
+          deletedExistingCount: metaobjectResult.deletedExistingCount
+        }, "Successfully created WhatsApp message metaobject");
+      } catch (metaobjectError: any) {
+        logger.error({ 
+          error: metaobjectError.message,
+          orderName,
+          phoneNumber: customerPhone
+        }, "Failed to create WhatsApp message metaobject");
+        // Continue with flow trigger even if metaobject creation fails
+      }
+    } else {
+      logger.info("Skipping WhatsApp message metaobject creation - missing required data", {
+        hasCustomMessage: !!customMessage,
+        hasOrderName: !!orderName,
+        hasCustomerPhone: !!customerPhone
+      });
+    }
+
     // Step 4: Process variables in custom message
     let processedMessage = customMessage || "No custom message";
     if (customMessage && customMessage.includes('[')) {
@@ -193,7 +228,15 @@ export const run = async ({ params, logger, api, connections }: any) => {
       customMessage: processedMessage,
       statusName,
       shopId,
-      message: "Status tag replaced and Shopify Flow triggered successfully"
+      message: "Status tag replaced and Shopify Flow triggered successfully",
+      whatsappMetaobject: metaobjectResult ? {
+        created: true,
+        metaobjectId: metaobjectResult.metaobjectId,
+        deletedExistingCount: metaobjectResult.deletedExistingCount
+      } : {
+        created: false,
+        reason: "Missing required data or creation failed"
+      }
     };
 
   } catch (error: any) {

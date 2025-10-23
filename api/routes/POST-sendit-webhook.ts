@@ -1,4 +1,5 @@
 import { RouteHandler } from "gadget-server";
+import { handleWhatsAppMessageMetaobject } from "../utils/whatsappMetaobject";
 
 /**
  * Sendit Webhook Handler
@@ -96,6 +97,55 @@ const route: RouteHandler = async ({ request, reply, api, logger, connections })
         });
       }
 
+      // Create WhatsApp message metaobject entry before triggering flow
+      let metaobjectResult = null;
+      try {
+        logger.info("Creating WhatsApp message metaobject entry");
+        
+        // Get the shop ID from the order to create Shopify connection
+        const orderIdFromGid = orderDetails.orderGid.split('/').pop();
+        const order = await api.shopifyOrder.findOne(orderIdFromGid, {
+          select: { 
+            shop: { 
+              id: true 
+            } 
+          }
+        });
+
+        if (!order || !order.shop) {
+          throw new Error(`Could not find shop for order ${orderDetails.orderGid}`);
+        }
+
+        const shopId = order.shop.id;
+        logger.info({ shopId, orderGid: orderDetails.orderGid }, "Found shop for order");
+
+        // Get Shopify client for this specific shop
+        const shopifyClient = await connections.shopify.forShopId(shopId);
+        if (!shopifyClient) {
+          throw new Error(`Could not create Shopify connection for shop ${shopId}`);
+        }
+        
+        metaobjectResult = await handleWhatsAppMessageMetaobject(
+          shopifyClient,
+          orderDetails.orderName,
+          orderDetails.customerPhone,
+          deliveryStatus.message,
+          logger
+        );
+        
+        logger.info({ 
+          metaobjectId: metaobjectResult.metaobjectId,
+          deletedExistingCount: metaobjectResult.deletedExistingCount
+        }, "Successfully created WhatsApp message metaobject");
+      } catch (metaobjectError: any) {
+        logger.error({ 
+          error: metaobjectError.message,
+          orderName: orderDetails.orderName,
+          phoneNumber: orderDetails.customerPhone
+        }, "Failed to create WhatsApp message metaobject");
+        // Continue with flow trigger even if metaobject creation fails
+      }
+
       // Trigger the flow with the webhook data (enqueued for better performance)
       logger.info({ statusName, trackingId }, "Enqueuing flow trigger for webhook status update");
 
@@ -148,7 +198,15 @@ const route: RouteHandler = async ({ request, reply, api, logger, connections })
         customer_name: orderDetails.customerName,
         flow_triggered: true,
         enqueued: true,
-        retry_queue_managed: statusName === 'unreachable_1'
+        retry_queue_managed: statusName === 'unreachable_1',
+        whatsapp_metaobject: metaobjectResult ? {
+          created: true,
+          metaobject_id: metaobjectResult.metaobjectId,
+          deleted_existing_count: metaobjectResult.deletedExistingCount
+        } : {
+          created: false,
+          reason: "Shopify connection not available or creation failed"
+        }
       });
 
     } catch (lookupError: any) {
