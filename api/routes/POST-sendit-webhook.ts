@@ -1,5 +1,6 @@
 import { RouteHandler } from "gadget-server";
 import { handleWhatsAppMessageMetaobject } from "../utils/whatsappMetaobject";
+import { substituteMessageVariables, type OrderData } from "../utils/messageVariables";
 
 /**
  * Sendit Webhook Handler
@@ -74,15 +75,50 @@ const route: RouteHandler = async ({ request, reply, api, logger, connections })
     
     logger.info({ senditStatus, statusName }, "Mapped Sendit status to delivery status");
 
-    // Use order lookup to get full order details
+    // Use order lookup to get full order details (with retry for race conditions)
     try {
-      const orderDetails = await api.orderLookup({ trackingId });
+      let orderDetails = null;
+      let attempts = 0;
+      const maxAttempts = 3;
+      const delayMs = 2000; // 2 seconds between attempts
       
-      logger.info({ 
-        orderId: orderDetails.orderId,
-        orderName: orderDetails.orderName,
-        orderGid: orderDetails.orderGid
-      }, "Found order details via lookup");
+      // Retry loop to handle race condition with Shopify webhook processing
+      while (attempts < maxAttempts && !orderDetails) {
+        attempts++;
+        
+        try {
+          logger.info({ attempt: attempts, maxAttempts, trackingId }, "Attempting order lookup");
+          orderDetails = await api.orderLookup({ trackingId });
+          
+          if (orderDetails) {
+            logger.info({ 
+              orderId: orderDetails.orderId,
+              orderName: orderDetails.orderName,
+              orderGid: orderDetails.orderGid,
+              attempt: attempts
+            }, "Found order details via lookup");
+            break; // Success, exit retry loop
+          }
+        } catch (lookupError: any) {
+          logger.warn({ 
+            attempt: attempts,
+            maxAttempts,
+            trackingId, 
+            error: lookupError.message 
+          }, `Order lookup attempt ${attempts} failed`);
+          
+          // If this is not the last attempt, wait before retrying
+          if (attempts < maxAttempts) {
+            logger.info({ delayMs, nextAttempt: attempts + 1 }, "Waiting before retry due to potential race condition");
+            await new Promise(resolve => setTimeout(resolve, delayMs));
+          }
+        }
+      }
+      
+      // Check if we successfully found the order after all attempts
+      if (!orderDetails) {
+        throw new Error(`Order lookup failed after ${maxAttempts} attempts - order may not be synced yet`);
+      }
 
       // Get the delivery status message
       const deliveryStatus = await api.deliveryStatus.findFirst({
@@ -95,6 +131,24 @@ const route: RouteHandler = async ({ request, reply, api, logger, connections })
         return reply.code(400).send({
           error: `Delivery status '${statusName}' not configured`
         });
+      }
+
+      // Process variables in the delivery status message
+      let processedMessage = deliveryStatus.message || "No message";
+      if (deliveryStatus.message && deliveryStatus.message.includes('[')) {
+        // Only process if message contains variables
+        const orderData: OrderData = {
+          customerName: orderDetails.customerName,
+          customerPhone: orderDetails.customerPhone || "N/A",
+          orderName: orderDetails.orderName || "N/A", 
+          trackingId: trackingId
+        };
+        processedMessage = substituteMessageVariables(deliveryStatus.message, orderData);
+        logger.info({ 
+          originalMessage: deliveryStatus.message, 
+          processedMessage,
+          orderData 
+        }, "Processed message variables in webhook handler");
       }
 
       // Create WhatsApp message metaobject entry before triggering flow
@@ -129,7 +183,7 @@ const route: RouteHandler = async ({ request, reply, api, logger, connections })
           shopifyClient,
           orderDetails.orderName,
           orderDetails.customerPhone,
-          deliveryStatus.message,
+          processedMessage, // Use processed message instead of raw message
           logger
         );
         
@@ -155,7 +209,7 @@ const route: RouteHandler = async ({ request, reply, api, logger, connections })
         orderName: orderDetails.orderName,
         orderGid: orderDetails.orderGid,
         trackingId: trackingId,
-        customMessage: deliveryStatus.message,
+        customMessage: processedMessage, // Use processed message
         statusName: statusName
       });
 

@@ -121,9 +121,23 @@ export const run = async ({ params, logger, api, connections }: any) => {
       }
     }
 
-    // Step 3.5: Create WhatsApp message metaobject entry before triggering flow
+    // Step 3.5: Process variables in custom message first
+    let processedMessage = customMessage || "No custom message";
+    if (customMessage && customMessage.includes('[')) {
+      // Only process if message contains variables
+      const orderData: OrderData = {
+        customerName: customerName,
+        customerPhone: customerPhone || "N/A",
+        orderName: orderName || "N/A", 
+        trackingId: trackingId
+      };
+      processedMessage = substituteMessageVariables(customMessage, orderData);
+      logger.info({ originalMessage: customMessage, processedMessage }, "Processed message variables");
+    }
+
+    // Step 4: Create WhatsApp message metaobject entry with processed message
     let metaobjectResult = null;
-    if (customMessage && orderName && customerPhone) {
+    if (processedMessage && orderName && customerPhone) {
       try {
         logger.info("Creating WhatsApp message metaobject entry");
         
@@ -131,7 +145,7 @@ export const run = async ({ params, logger, api, connections }: any) => {
           shopifyClient,
           orderName,
           customerPhone,
-          customMessage,
+          processedMessage,
           logger
         );
         
@@ -149,24 +163,10 @@ export const run = async ({ params, logger, api, connections }: any) => {
       }
     } else {
       logger.info("Skipping WhatsApp message metaobject creation - missing required data", {
-        hasCustomMessage: !!customMessage,
+        hasProcessedMessage: !!processedMessage,
         hasOrderName: !!orderName,
         hasCustomerPhone: !!customerPhone
       });
-    }
-
-    // Step 4: Process variables in custom message
-    let processedMessage = customMessage || "No custom message";
-    if (customMessage && customMessage.includes('[')) {
-      // Only process if message contains variables
-      const orderData: OrderData = {
-        customerName: customerName,
-        customerPhone: customerPhone || "N/A",
-        orderName: orderName || "N/A", 
-        trackingId: trackingId
-      };
-      processedMessage = substituteMessageVariables(customMessage, orderData);
-      logger.info({ originalMessage: customMessage, processedMessage }, "Processed message variables");
     }
 
     // Step 5: Trigger the Shopify Flow
