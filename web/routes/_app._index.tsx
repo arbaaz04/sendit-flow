@@ -18,6 +18,7 @@ export default function Index() {
     isDeliveryStatusAvailable,
     createStatus,
     updateStatus,
+    toggleStatus,
     deleteStatus,
   } = useDeliveryStatus();
 
@@ -68,6 +69,14 @@ export default function Index() {
       closeDeleteModal,
     });
 
+  const handleToggle = async (id: string, isActive: boolean) => {
+    try {
+      await toggleStatus(id, isActive);
+    } catch (error) {
+      console.error("Failed to toggle status:", error);
+    }
+  };
+
   return (
     <>
       <DashboardLayout
@@ -80,6 +89,7 @@ export default function Index() {
         onCreateClick={openCreateModal}
         onEditStatus={openEditModal}
         onDeleteStatus={openDeleteModal}
+        onToggleStatus={handleToggle}
       />
 
       <StatusFormModal

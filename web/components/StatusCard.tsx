@@ -6,6 +6,7 @@ import {
   BlockStack,
   Badge,
   Box,
+  ButtonGroup,
 } from "@shopify/polaris";
 
 interface StatusCardProps {
@@ -15,14 +16,17 @@ interface StatusCardProps {
   isActive: boolean;
   onEdit: () => void;
   onDelete: () => void;
+  onToggle: (id: string, isActive: boolean) => void;
 }
 
 export function StatusCard({
+  id,
   displayName,
   message,
   isActive,
   onEdit,
   onDelete,
+  onToggle,
 }: StatusCardProps) {
   // Determine if this is a retry status (only show badge for 2 and 3)
   const isAutoRetryStatus = displayName.toLowerCase().includes('unreachable') && 
@@ -57,6 +61,15 @@ export function StatusCard({
           
           {/* Right side - Actions */}
           <InlineStack gap="200">
+            <ButtonGroup variant="segmented">
+              <Button 
+                size="slim" 
+                variant={isActive ? "primary" : "tertiary"} 
+                onClick={() => onToggle(id, !isActive)}
+              >
+                {isActive ? "Enabled" : "Disabled"}
+              </Button>
+            </ButtonGroup>
             <Button 
               size="slim" 
               variant="tertiary" 

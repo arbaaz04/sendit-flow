@@ -21,6 +21,7 @@ interface StatusListProps {
   loading: boolean;
   onEdit: (status: Status) => void;
   onDelete: (status: Status) => void;
+  onToggle: (id: string, isActive: boolean) => void;
 }
 
 export function StatusList({
@@ -28,6 +29,7 @@ export function StatusList({
   loading,
   onEdit,
   onDelete,
+  onToggle,
 }: StatusListProps) {
   if (loading) {
     return (
@@ -79,6 +81,7 @@ export function StatusList({
           isActive={status.isActive}
           onEdit={() => onEdit(status)}
           onDelete={() => onDelete(status)}
+          onToggle={onToggle}
         />
       ))}
 
@@ -92,6 +95,7 @@ export function StatusList({
           isActive={status.isActive}
           onEdit={() => onEdit(status)}
           onDelete={() => onDelete(status)}
+          onToggle={onToggle}
         />
       ))}
     </BlockStack>

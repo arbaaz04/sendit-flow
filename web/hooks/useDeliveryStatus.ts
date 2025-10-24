@@ -16,6 +16,7 @@ export function useDeliveryStatus(): {
     isActive: boolean;
   }) => Promise<any>;
   updateStatus: (id: string, data: { message: string }) => Promise<any>;
+  toggleStatus: (id: string, isActive: boolean) => Promise<any>;
   deleteStatus: (id: string) => Promise<any>;
 } {
   // Fetch delivery statuses from the API
@@ -79,6 +80,25 @@ export function useDeliveryStatus(): {
   };
 
   /**
+   * Toggle active status of a delivery status
+   */
+  const toggleStatus = async (id: string, isActive: boolean) => {
+    try {
+      if (!(api as any).deliveryStatus?.update) {
+        throw new Error(
+          "DeliveryStatus API not available. Please ensure the model is created in Gadget."
+        );
+      }
+
+      const result = await (api as any).deliveryStatus.update(id, { isActive });
+      return result;
+    } catch (error) {
+      console.error("Error in toggleStatus:", error);
+      throw error;
+    }
+  };
+
+  /**
    * Delete a delivery status
    */
   const deleteStatus = async (id: string) => {
@@ -104,6 +124,7 @@ export function useDeliveryStatus(): {
     isDeliveryStatusAvailable,
     createStatus,
     updateStatus,
+    toggleStatus,
     deleteStatus,
   };
 }

@@ -59,16 +59,20 @@ const route: RouteHandler = async ({ request, reply, api, logger, connections })
 
     // Map Sendit status to your delivery status
     const statusMapping: { [key: string]: string } = {
-      'UNREACHABLE': 'unreachable_1',
-      'DELIVERED': 'DELIVERED',
-      'DELIVERING': 'DELIVERING',
-      'DISTRIBUTED': 'DISTRIBUTED',
-      'TRANSIT': 'TRANSIT',
-      'WAREHOUSE': 'WAREHOUSE',
-      'PICKEDUP': 'PICKEDUP',
-      'TOPICKUP': 'TO_PICKUP',
       'PENDING': 'PENDING',
-      'CANCELED': 'CANCELED' // Adding the CANCELED status from your webhook
+      'TO_PREPARE': 'TO_PREPARE',
+      'NEW_DESTINATION': 'NEW_DESTINATION',
+      'TO_PICKUP': 'TO_PICKUP',
+      'PICKEDUP': 'PICKEDUP',
+      'WAREHOUSE': 'WAREHOUSE',
+      'TRANSIT': 'TRANSIT',
+      'DISTRIBUTED': 'DISTRIBUTED',
+      'UNREACHABLE': 'unreachable_1',
+      'POSTPONED': 'POSTPONED',
+      'DELIVERING': 'DELIVERING',
+      'DELIVERED': 'DELIVERED',
+      'CANCELED': 'CANCELED',
+      'REJECTED': 'REJECTED'
     };
 
     const statusName = statusMapping[senditStatus] || 'unknown';
@@ -120,16 +124,27 @@ const route: RouteHandler = async ({ request, reply, api, logger, connections })
         throw new Error(`Order lookup failed after ${maxAttempts} attempts - order may not be synced yet`);
       }
 
-      // Get the delivery status message
+      // Get the delivery status message and active state
       const deliveryStatus = await api.deliveryStatus.findFirst({
         filter: { name: { equals: statusName } },
-        select: { message: true }
+        select: { message: true, isActive: true }
       });
 
       if (!deliveryStatus) {
         logger.warn({ statusName }, "Delivery status not found in database");
         return reply.code(400).send({
           error: `Delivery status '${statusName}' not configured`
+        });
+      }
+
+      // Check if the delivery status is active
+      if (!deliveryStatus.isActive) {
+        logger.info({ statusName }, "Delivery status is disabled - skipping webhook processing");
+        return reply.code(200).send({
+          message: `Delivery status '${statusName}' is disabled - webhook ignored`,
+          trackingId,
+          statusName,
+          isActive: false
         });
       }
 

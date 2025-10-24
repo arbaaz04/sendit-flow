@@ -31,6 +31,7 @@ interface DashboardLayoutProps {
   onCreateClick: () => void;
   onEditStatus: (status: Status) => void;
   onDeleteStatus: (status: Status) => void;
+  onToggleStatus: (id: string, isActive: boolean) => void;
 }
 
 export function DashboardLayout({
@@ -43,6 +44,7 @@ export function DashboardLayout({
   onCreateClick,
   onEditStatus,
   onDeleteStatus,
+  onToggleStatus,
 }: DashboardLayoutProps) {
   return (
     <Page>
@@ -92,6 +94,7 @@ export function DashboardLayout({
                     loading={loading}
                     onEdit={onEditStatus}
                     onDelete={onDeleteStatus}
+                    onToggle={onToggleStatus}
                   />
                 </BlockStack>
               </Box>

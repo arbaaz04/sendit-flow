@@ -21,6 +21,42 @@ export const run = async ({ params, logger, api, connections }: any) => {
       throw new Error("Shopify connection not available");
     }
 
+    // Step 0: Validate status is active before any processing
+    if (statusName) {
+      logger.info({ statusName }, "Checking if delivery status is active");
+      
+      const deliveryStatus = await api.deliveryStatus.findFirst({
+        filter: { name: { equals: statusName } },
+        select: { isActive: true }
+      });
+
+      if (!deliveryStatus) {
+        logger.warn({ statusName }, "Delivery status not found in database");
+        throw new Error(`Delivery status '${statusName}' not configured`);
+      }
+
+      if (!deliveryStatus.isActive) {
+        logger.info({ statusName }, "Delivery status is disabled - skipping flow processing");
+        return {
+          success: false,
+          customerName,
+          customerPhone,
+          orderName,
+          orderGid,
+          trackingId,
+          customMessage,
+          statusName,
+          message: `Delivery status '${statusName}' is disabled - flow processing skipped`,
+          whatsappMetaobject: {
+            created: false,
+            reason: "Delivery status is disabled"
+          }
+        };
+      }
+
+      logger.info({ statusName }, "Delivery status is active - proceeding with processing");
+    }
+
     // Step 1: Manage order tags if orderGid and statusName are provided
     if (orderGid && statusName) {
       logger.info({ orderGid, statusName }, "Managing order tags");

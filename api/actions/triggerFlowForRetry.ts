@@ -39,7 +39,44 @@ export const run = async ({ params, logger, api, connections }: any) => {
       throw new Error(`Could not create Shopify connection for shop ${shopId}`);
     }
 
-    // Step 3: Manage order tags if statusName is provided
+    // Step 3: Validate status is active before any processing
+    if (statusName) {
+      logger.info({ statusName }, "Checking if delivery status is active");
+      
+      const deliveryStatus = await api.deliveryStatus.findFirst({
+        filter: { name: { equals: statusName } },
+        select: { isActive: true }
+      });
+
+      if (!deliveryStatus) {
+        logger.warn({ statusName }, "Delivery status not found in database");
+        throw new Error(`Delivery status '${statusName}' not configured`);
+      }
+
+      if (!deliveryStatus.isActive) {
+        logger.info({ statusName }, "Delivery status is disabled - skipping retry processing");
+        return {
+          success: false,
+          customerName,
+          customerPhone,
+          orderName,
+          orderGid,
+          trackingId,
+          customMessage,
+          statusName,
+          shopId,
+          message: `Delivery status '${statusName}' is disabled - retry processing skipped`,
+          whatsappMetaobject: {
+            created: false,
+            reason: "Delivery status is disabled"
+          }
+        };
+      }
+
+      logger.info({ statusName }, "Delivery status is active - proceeding with processing");
+    }
+
+    // Step 4: Manage order tags if statusName is provided
     if (statusName) {
       logger.info({ orderGid, statusName }, "Managing order tags");
       
@@ -121,7 +158,7 @@ export const run = async ({ params, logger, api, connections }: any) => {
       }
     }
 
-    // Step 3.5: Process variables in custom message first
+    // Step 5: Process variables in custom message first
     let processedMessage = customMessage || "No custom message";
     if (customMessage && customMessage.includes('[')) {
       // Only process if message contains variables
@@ -135,7 +172,7 @@ export const run = async ({ params, logger, api, connections }: any) => {
       logger.info({ originalMessage: customMessage, processedMessage }, "Processed message variables");
     }
 
-    // Step 4: Create WhatsApp message metaobject entry with processed message
+    // Step 6: Create WhatsApp message metaobject entry with processed message
     let metaobjectResult = null;
     if (processedMessage && orderName && customerPhone) {
       try {
@@ -169,7 +206,7 @@ export const run = async ({ params, logger, api, connections }: any) => {
       });
     }
 
-    // Step 5: Trigger the Shopify Flow
+    // Step 7: Trigger the Shopify Flow
     const mutation = `
       mutation flowTriggerReceive($handle: String!, $payload: JSON!) {
         flowTriggerReceive(handle: $handle, payload: $payload) {
