@@ -46,11 +46,16 @@ export const run = async ({ params, logger, api, connections }: any) => {
         // Get the delivery status message for this attempt
         const deliveryStatus = await api.deliveryStatus.findFirst({
           filter: { name: { equals: statusName } },
-          select: { message: true }
+          select: { message: true, isActive: true }
         });
 
         if (!deliveryStatus) {
           logger.warn({ statusName }, "Delivery status not found, skipping retry");
+          continue;
+        }
+
+        if (!deliveryStatus.isActive) {
+          logger.info({ statusName }, "Delivery status is disabled, skipping retry");
           continue;
         }
 

@@ -24,26 +24,19 @@ export const run = async ({ params, logger, api }: any) => {
     });
 
     if (existingRetry) {
-      // Update existing retry record
-      logger.info({ orderId }, "Updating existing retry record");
+      // Don't reset existing retry - let the progression continue
+      logger.info({ 
+        orderId, 
+        currentAttempt: existingRetry.currentAttempt,
+        nextRetryAt: existingRetry.nextRetryAt
+      }, "Active retry record already exists - keeping current progression");
       
-      // Reset to attempt 1 and schedule next retry
-      const nextRetryAt = new Date();
-      nextRetryAt.setHours(nextRetryAt.getHours() + 24);
-      //nextRetryAt.setMinutes(nextRetryAt.getMinutes() + 1); // 1 minute for testing
-      
-      await api.orderRetry.update(existingRetry.id, {
-        currentAttempt: 1,
-        nextRetryAt: nextRetryAt,
-        lastTriggeredAt: new Date()
-      });
-
       return {
         success: true,
-        message: "Existing retry record updated",
+        message: "Active retry record already exists - not resetting progression",
         retryId: existingRetry.id,
-        nextRetryAt: nextRetryAt,
-        currentAttempt: 1
+        nextRetryAt: existingRetry.nextRetryAt,
+        currentAttempt: existingRetry.currentAttempt
       };
     }
 
