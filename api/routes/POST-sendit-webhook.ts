@@ -124,6 +124,41 @@ const route: RouteHandler = async ({ request, reply, api, logger, connections })
         throw new Error(`Order lookup failed after ${maxAttempts} attempts - order may not be synced yet`);
       }
 
+      // Special handling for unreachable status: check if order is already in retry queue
+      if (statusName === 'unreachable_1') {
+        const existingRetry = await api.orderRetry.maybeFindFirst({
+          filter: {
+            orderId: { equals: orderDetails.orderId },
+            status: { equals: "active" }
+          }
+        });
+
+        if (existingRetry) {
+          logger.info({ 
+            orderId: orderDetails.orderId,
+            retryId: existingRetry.id,
+            currentAttempt: existingRetry.currentAttempt,
+            nextRetryAt: existingRetry.nextRetryAt
+          }, "Order already in retry queue - ignoring unreachable webhook to allow natural progression");
+
+          return reply.code(200).send({
+            success: true,
+            processed_at: new Date().toISOString(),
+            tracking_id: trackingId,
+            sendit_status: senditStatus,
+            mapped_status: statusName,
+            order_name: orderDetails.orderName,
+            ignored: true,
+            reason: "Order already in retry queue - allowing natural progression to unreachable_2/3",
+            retry_info: {
+              retry_id: existingRetry.id,
+              current_attempt: existingRetry.currentAttempt,
+              next_retry_at: existingRetry.nextRetryAt
+            }
+          });
+        }
+      }
+
       // Get the delivery status message and active state
       const deliveryStatus = await api.deliveryStatus.findFirst({
         filter: { name: { equals: statusName } },
