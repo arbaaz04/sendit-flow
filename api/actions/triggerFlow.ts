@@ -161,40 +161,7 @@ export const run = async ({ params, logger, api, connections }: any) => {
       }
     }
 
-    // Step 3: Manage retry queue based on status
-    if (orderGid && statusName) {
-      const orderIdFromGid = orderGid.split('/').pop(); // Extract ID from GID
-      
-      if (statusName === 'unreachable_1') {
-        // First unreachable attempt - add to retry queue (enqueued for better performance)
-        try {
-          await api.enqueue(api.addToRetryQueue, {
-            orderId: orderIdFromGid,
-            orderGid: orderGid,
-            orderName: orderName,
-            customerName: customerName,
-            customerPhone: customerPhone,
-            trackingId: trackingId
-          });
-          logger.info({ orderId: orderIdFromGid }, "Enqueued add to retry queue for unreachable_1");
-        } catch (error: any) {
-          logger.warn({ error: error.message }, "Failed to enqueue add to retry queue, continuing");
-        }
-      } else if (!statusName.startsWith('unreachable_')) {
-        // Status changed to something other than unreachable - remove from retry queue (enqueued for better performance)
-        try {
-          await api.enqueue(api.removeFromRetryQueue, {
-            orderId: orderIdFromGid,
-            reason: `Status changed to ${statusName}`
-          });
-          logger.info({ orderId: orderIdFromGid, newStatus: statusName }, "Enqueued removal from retry queue");
-        } catch (error: any) {
-          logger.warn({ error: error.message }, "Failed to enqueue removal from retry queue, continuing");
-        }
-      }
-    }
-
-    // Step 3.5: Create WhatsApp message metaobject entry before triggering flow
+    // Step 3: Create WhatsApp message metaobject entry before triggering flow
     let metaobjectResult = null;
     if (customMessage && orderName && customerPhone) {
       try {

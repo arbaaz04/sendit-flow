@@ -84,11 +84,7 @@ export const permissions: GadgetPermissions = {
         },
       },
       actions: {
-        addToRetryQueue: true,
         orderLookup: true,
-        processRetries: true,
-        removeFromRetryQueue: true,
-        retryScheduler: true,
         triggerFlow: true,
       },
     },

@@ -15,52 +15,89 @@ export const run = async ({ params, logger, api }: any) => {
   try {
     logger.info({ trackingId }, "Searching for order in Gadget database");
 
-    // Fetch orders from Gadget database with related fulfillment data
-    const orders = await api.shopifyOrder.findMany({
-      first: 250,
-      select: {
-        id: true,
-        name: true,
-        note: true,
-        email: true,
-        phone: true,
-        createdAt: true,
-        billingAddress: true,
-        shippingAddress: true,
-        customerLocale: true,
-        financialStatus: true,
-        fulfillmentStatus: true,
-        totalPrice: true,
-        currency: true,
-        shopifyCreatedAt: true,
-        fulfillments: {
-          edges: {
-            node: {
-              id: true,
-              trackingNumber: true,
-              trackingNumbers: true,
-              trackingCompany: true,
-              trackingUrl: true,
-              trackingUrls: true,
-              status: true,
-              displayStatus: true,
+    // Fetch orders from Gadget database with pagination support (up to 1000 orders)
+    let allOrders: any[] = [];
+    let hasNextPage = true;
+    let endCursor = null;
+    const maxOrders = 1000;
+    const pageSize = 250;
+
+    while (hasNextPage && allOrders.length < maxOrders) {
+      const remainingOrders = maxOrders - allOrders.length;
+      const fetchSize = Math.min(pageSize, remainingOrders);
+
+      logger.info({ 
+        currentTotal: allOrders.length, 
+        fetchSize,
+        hasNextPage,
+        cursor: endCursor 
+      }, "Fetching orders page");
+
+      const result: any = await api.shopifyOrder.findMany({
+        first: fetchSize,
+        after: endCursor,
+        select: {
+          id: true,
+          name: true,
+          note: true,
+          email: true,
+          phone: true,
+          createdAt: true,
+          billingAddress: true,
+          shippingAddress: true,
+          customerLocale: true,
+          financialStatus: true,
+          fulfillmentStatus: true,
+          totalPrice: true,
+          currency: true,
+          shopifyCreatedAt: true,
+          fulfillments: {
+            edges: {
+              node: {
+                id: true,
+                trackingNumber: true,
+                trackingNumbers: true,
+                trackingCompany: true,
+                trackingUrl: true,
+                trackingUrls: true,
+                status: true,
+                displayStatus: true,
+              }
             }
           }
         }
+      });
+
+      // Add current page of orders
+      allOrders = allOrders.concat(result);
+      
+      // Check if there are more pages
+      hasNextPage = result.hasNextPage;
+      endCursor = result.endCursor;
+
+      logger.info({ 
+        fetchedCount: result.length,
+        totalOrders: allOrders.length,
+        hasNextPage 
+      }, "Fetched orders page");
+
+      // Break if no more results
+      if (result.length === 0) {
+        break;
       }
-    });
+    }
 
-    logger.info({ totalOrders: orders.length }, "Fetched orders from database");
+    logger.info({ totalOrders: allOrders.length }, "Completed fetching orders from database");
 
-    if (orders.length === 0) {
+    if (allOrders.length === 0) {
       throw new Error("No orders found in database. Please sync orders from Shopify first.");
     }
 
     let foundOrder = null;
 
     // Search through orders
-    for (let i = 0; i < orders.length; i++) {
-      const order = orders[i];
+    for (let i = 0; i < allOrders.length; i++) {
+      const order = allOrders[i];
       
       // Log first 3 orders for debugging
       if (i < 3) {
@@ -137,8 +174,8 @@ export const run = async ({ params, logger, api }: any) => {
     }
 
     if (!foundOrder) {
-      logger.warn({ trackingId, totalSearched: orders.length }, "Order not found");
-      throw new Error(`Order not found with tracking ID "${trackingId}". Searched ${orders.length} orders.`);
+      logger.warn({ trackingId, totalSearched: allOrders.length }, "Order not found");
+      throw new Error(`Order not found with tracking ID "${trackingId}". Searched ${allOrders.length} orders.`);
     }
 
     // Extract customer info from billing or shipping address (cast to any for JSON fields)

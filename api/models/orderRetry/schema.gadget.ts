@@ -40,21 +40,12 @@ export const schema: GadgetModel = {
       validations: { required: true, numberRange: { min: 1, max: 3 } },
       storageKey: "currentAttempt",
     },
-    nextRetryAt: {
-      type: "dateTime",
-      validations: { required: true },
-      storageKey: "nextRetryAt",
-    },
     status: {
       type: "enum",
       options: ["active", "completed", "cancelled"],
       default: "active",
       validations: { required: true },
       storageKey: "status",
-    },
-    lastTriggeredAt: {
-      type: "dateTime",
-      storageKey: "lastTriggeredAt",
     },
   },
 };

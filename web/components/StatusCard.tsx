@@ -44,7 +44,7 @@ export function StatusCard({
               </Text>
               {isAutoRetryStatus && (
                 <Badge tone="magic" size="small">
-                  Auto After 1 Day
+                  Auto on Webhook
                 </Badge>
               )}
               {!isActive && (

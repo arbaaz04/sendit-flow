@@ -57,8 +57,8 @@ const route: RouteHandler = async ({ request, reply, api, logger, connections })
       oldStatus 
     }, "Extracted data from webhook payload - no API calls needed!");
 
-    // Map Sendit status to your delivery status
-    const statusMapping: { [key: string]: string } = {
+    // Map Sendit status to your delivery status (base mapping)
+    const baseStatusMapping: { [key: string]: string } = {
       'PENDING': 'PENDING',
       'TO_PREPARE': 'TO_PREPARE',
       'NEW_DESTINATION': 'NEW_DESTINATION',
@@ -67,7 +67,7 @@ const route: RouteHandler = async ({ request, reply, api, logger, connections })
       'WAREHOUSE': 'WAREHOUSE',
       'TRANSIT': 'TRANSIT',
       'DISTRIBUTED': 'DISTRIBUTED',
-      'UNREACHABLE': 'unreachable_1',
+      'UNREACHABLE': 'unreachable_1', // Default, will be determined by retry count
       'POSTPONED': 'POSTPONED',
       'DELIVERING': 'DELIVERING',
       'DELIVERED': 'DELIVERED',
@@ -75,9 +75,9 @@ const route: RouteHandler = async ({ request, reply, api, logger, connections })
       'REJECTED': 'REJECTED'
     };
 
-    const statusName = statusMapping[senditStatus] || 'unknown';
+    let statusName = baseStatusMapping[senditStatus] || 'unknown';
     
-    logger.info({ senditStatus, statusName }, "Mapped Sendit status to delivery status");
+    logger.info({ senditStatus, statusName }, "Base status mapping complete");
 
     // Use order lookup to get full order details (with retry for race conditions)
     try {
@@ -124,38 +124,80 @@ const route: RouteHandler = async ({ request, reply, api, logger, connections })
         throw new Error(`Order lookup failed after ${maxAttempts} attempts - order may not be synced yet`);
       }
 
-      // Special handling for unreachable status: check if order is already in retry queue
-      if (statusName === 'unreachable_1') {
+      // Handle unreachable status: check retry count and determine correct unreachable level
+      if (senditStatus === 'UNREACHABLE') {
         const existingRetry = await api.orderRetry.maybeFindFirst({
           filter: {
-            orderId: { equals: orderDetails.orderId },
-            status: { equals: "active" }
+            orderId: { equals: orderDetails.orderId }
           }
         });
 
         if (existingRetry) {
+          // Order has existing retry entry - determine next attempt
+          const nextAttempt = existingRetry.currentAttempt + 1;
+          
+          if (nextAttempt <= 3) {
+            // Update to next attempt (2 or 3)
+            await api.orderRetry.update(existingRetry.id, {
+              currentAttempt: nextAttempt
+            });
+            
+            statusName = `unreachable_${nextAttempt}`;
+            
+            logger.info({ 
+              orderId: orderDetails.orderId,
+              retryId: existingRetry.id,
+              previousAttempt: existingRetry.currentAttempt,
+              currentAttempt: nextAttempt,
+              statusName
+            }, `Incremented retry attempt to ${nextAttempt}`);
+          } else {
+            // Already at attempt 3, keep as unreachable_3
+            statusName = 'unreachable_3';
+            
+            logger.info({ 
+              orderId: orderDetails.orderId,
+              retryId: existingRetry.id,
+              currentAttempt: existingRetry.currentAttempt
+            }, "Already at max retry attempts (3), keeping unreachable_3");
+          }
+        } else {
+          // No existing retry entry - this is the first unreachable attempt
+          await api.orderRetry.create({
+            orderId: orderDetails.orderId,
+            orderGid: orderDetails.orderGid,
+            orderName: orderDetails.orderName || `Order ${orderDetails.orderId}`,
+            customerName: orderDetails.customerName,
+            customerPhone: orderDetails.customerPhone,
+            trackingId: trackingId,
+            currentAttempt: 1,
+            status: "active"
+          });
+          
+          statusName = 'unreachable_1';
+          
           logger.info({ 
             orderId: orderDetails.orderId,
-            retryId: existingRetry.id,
-            currentAttempt: existingRetry.currentAttempt,
-            nextRetryAt: existingRetry.nextRetryAt
-          }, "Order already in retry queue - ignoring unreachable webhook to allow natural progression");
+            statusName
+          }, "Created new retry entry for first unreachable attempt");
+        }
+      }
 
-          return reply.code(200).send({
-            success: true,
-            processed_at: new Date().toISOString(),
-            tracking_id: trackingId,
-            sendit_status: senditStatus,
-            mapped_status: statusName,
-            order_name: orderDetails.orderName,
-            ignored: true,
-            reason: "Order already in retry queue - allowing natural progression to unreachable_2/3",
-            retry_info: {
-              retry_id: existingRetry.id,
-              current_attempt: existingRetry.currentAttempt,
-              next_retry_at: existingRetry.nextRetryAt
-            }
-          });
+      // Handle DELIVERED status: remove from retry queue
+      if (senditStatus === 'DELIVERED') {
+        const existingRetry = await api.orderRetry.maybeFindFirst({
+          filter: {
+            orderId: { equals: orderDetails.orderId }
+          }
+        });
+
+        if (existingRetry) {
+          await api.orderRetry.delete(existingRetry.id);
+          
+          logger.info({ 
+            orderId: orderDetails.orderId,
+            retryId: existingRetry.id
+          }, "Removed order from retry queue due to DELIVERED status");
         }
       }
 
@@ -263,28 +305,6 @@ const route: RouteHandler = async ({ request, reply, api, logger, connections })
         statusName: statusName
       });
 
-      // Add to retry queue if unreachable
-      if (statusName === 'unreachable_1') {
-        await api.enqueue(api.addToRetryQueue, {
-          orderId: orderDetails.orderId,
-          orderGid: orderDetails.orderGid,
-          orderName: orderDetails.orderName,
-          customerName: orderDetails.customerName,
-          customerPhone: orderDetails.customerPhone,
-          trackingId: trackingId
-        });
-        logger.info({ orderId: orderDetails.orderId }, "Enqueued add to retry queue");
-      }
-
-      // Remove from retry queue if status changed from unreachable to something else
-      if (statusName !== 'unreachable_1' && !statusName.startsWith('unreachable_')) {
-        await api.enqueue(api.removeFromRetryQueue, {
-          orderId: orderDetails.orderId,
-          reason: `Status changed to ${statusName}`
-        });
-        logger.info({ orderId: orderDetails.orderId, newStatus: statusName }, "Enqueued removal from retry queue");
-      }
-
       logger.info({ 
         trackingId, 
         statusName, 
@@ -302,7 +322,6 @@ const route: RouteHandler = async ({ request, reply, api, logger, connections })
         customer_name: orderDetails.customerName,
         flow_triggered: true,
         enqueued: true,
-        retry_queue_managed: statusName === 'unreachable_1',
         whatsapp_metaobject: metaobjectResult ? {
           created: true,
           metaobject_id: metaobjectResult.metaobjectId,
